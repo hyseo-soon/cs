@@ -51,6 +51,7 @@ async function firebaseBackend() {
       return p;
     },
     logout: () => A.signOut(auth),
+    resetPassword: (email) => A.sendPasswordResetEmail(auth, email),
 
     async needsBootstrap() {
       return !(await F.getDoc(F.doc(db, "config", "bootstrap"))).exists();
@@ -59,7 +60,6 @@ async function firebaseBackend() {
       const cred = await A.createUserWithEmailAndPassword(auth, email, password);
       const batch = F.writeBatch(db);
       batch.set(F.doc(db, "users", cred.user.uid), { email, name, role: "관리자", active: true, createdAt: nowIso() });
-      batch.set(F.doc(db, "agents", cred.user.uid), { name, active: true });
       batch.set(F.doc(db, "config", "bootstrap"), { adminUid: cred.user.uid, at: nowIso() });
       await batch.commit();
       profile = await loadProfile(cred.user);
@@ -107,13 +107,15 @@ async function firebaseBackend() {
       await A.signOut(secAuth);
       const batch = F.writeBatch(db);
       batch.set(F.doc(db, "users", cred.user.uid), { email, name, role, active: true, createdAt: nowIso() });
-      batch.set(F.doc(db, "agents", cred.user.uid), { name, active: true });
+      // 담당자 구분만 공개 담당자 목록(agents)에 올린다
+      if (role === "담당자") batch.set(F.doc(db, "agents", cred.user.uid), { name, active: true });
       await batch.commit();
     },
     async updateUser(uid, { name, role, active }) {
       const batch = F.writeBatch(db);
       batch.update(F.doc(db, "users", uid), { name, role, active });
-      batch.set(F.doc(db, "agents", uid), { name, active });
+      if (role === "담당자") batch.set(F.doc(db, "agents", uid), { name, active });
+      else batch.delete(F.doc(db, "agents", uid));
       await batch.commit();
     },
     async deleteUser(uid) {
@@ -195,6 +197,7 @@ function localBackend() {
       return publicUser(u);
     },
     async logout() { localStorage.removeItem(SKEY); emit(); },
+    async resetPassword() { throw new Error("로컬 데모 모드에서는 비밀번호 재설정을 지원하지 않습니다."); },
     needsBootstrap: async () => false,
     bootstrapAdmin: async () => { throw new Error("로컬 모드에서는 사용하지 않습니다."); },
 
@@ -223,7 +226,7 @@ function localBackend() {
       save(db);
     },
 
-    listAgents: async () => load().users.filter((u) => u.active).map((u) => ({ uid: u.uid, name: u.name, active: true })).sort((a, b) => a.name.localeCompare(b.name)),
+    listAgents: async () => load().users.filter((u) => u.active && u.role === "담당자").map((u) => ({ uid: u.uid, name: u.name, active: true })).sort((a, b) => a.name.localeCompare(b.name)),
     listUsers: async () => load().users.map(publicUser).sort((a, b) => a.name.localeCompare(b.name)),
     async createUser({ email, password, name, role }) {
       const db = load();

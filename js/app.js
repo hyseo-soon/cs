@@ -1,13 +1,14 @@
 import { getStore } from "./store.js";
 import { mountDashboard } from "./dashboard.js";
 import {
-  $, $$, esc, today, options, toast, statusBadge, urgencyBadge, complaintFieldsHtml, readForm,
+  $, $$, esc, today, options, toast, statusBadge, urgencyBadge, complaintFieldsHtml, readForm, errMsg,
   CHANNELS, STATUSES, OPEN_STATUSES, URGENCIES, DEFECT_TYPES, ROLES,
 } from "./common.js";
 
 let store;
 let me = null;
 let timer = null; // 대시보드 자동 새로고침
+let routeGen = 0; // 화면 전환 세대: 늦게 끝난 이전 화면의 타이머를 버리기 위함
 const view = $("#view");
 
 /* ---------------- 부트 & 라우팅 ---------------- */
@@ -30,6 +31,7 @@ const view = $("#view");
 
 async function route() {
   clearInterval(timer);
+  routeGen++;
   closeModal();
   setTabs([]);
   view.onclick = null;
@@ -57,7 +59,7 @@ async function route() {
 function setTabs(items, active, onPick) {
   const el = $("#tabs");
   el.innerHTML = items.map(([v, label]) => `<button class="pill${v === active ? " on" : ""}" data-v="${esc(v)}">${esc(label)}</button>`).join("");
-  el.hidden = !items.length;
+  el.classList.toggle("empty", !items.length);
   el.onclick = (e) => {
     const b = e.target.closest("[data-v]");
     if (!b) return;
@@ -92,31 +94,39 @@ function renderLogin() {
       <label>이메일<input name="email" type="email" required autocomplete="username"></label>
       <label>비밀번호<input name="password" type="password" required autocomplete="current-password"></label>
       <button class="primary">로그인</button>
+      <p class="small"><a href="#" id="resetPw">비밀번호를 잊으셨나요?</a></p>
       ${demo}
       <p class="muted small">고객·채널 접수는 <a href="register.html">독립 접수 페이지</a>를 이용하세요.</p>
     </form>`);
   $("#loginForm").onsubmit = async (e) => {
     e.preventDefault();
     const { email, password } = readForm(e.target);
-    try { await store.login(email, password); location.hash = "#/dashboard"; } catch (err) { toast(err.message || "로그인 실패", true); }
+    try { await store.login(email, password); location.hash = "#/dashboard"; } catch (err) { toast(errMsg(err, "로그인 실패"), true); }
+  };
+  $("#resetPw").onclick = async (e) => {
+    e.preventDefault();
+    const email = $("#loginForm").email.value.trim() || prompt("가입한 이메일을 입력하세요");
+    if (!email) return;
+    try { await store.resetPassword(email); toast("비밀번호 재설정 메일을 보냈습니다. 메일함을 확인하세요."); } catch (err) { toast(errMsg(err), true); }
   };
 }
 
 function renderBootstrap() {
   view.innerHTML = authShell(`
     <form class="auth-form" id="bootForm">
-      <h2>로그인</h2>
+      <h2>최초 관리자 생성</h2>
       <p class="muted small auth-sub">아직 관리자가 없습니다. 첫 계정은 관리자 권한으로 만들어집니다.</p>
       <label>이름<input name="name" required></label>
       <label>이메일<input name="email" type="email" required></label>
       <label>비밀번호 (6자 이상)<input name="password" type="password" minlength="6" required></label>
-      <button class="primary">확인</button>
+      <button class="primary">관리자 생성</button>
     </form>`);
   $("#bootForm").onsubmit = async (e) => {
     e.preventDefault();
-    try { await store.bootstrapAdmin(readForm(e.target)); toast("관리자 계정이 생성되었습니다."); location.reload(); } catch (err) { toast(err.message, true); }
+    try { await store.bootstrapAdmin(readForm(e.target)); toast("관리자 계정이 생성되었습니다."); location.reload(); } catch (err) { toast(errMsg(err), true); }
   };
 }
+
 
 /* ---------------- 접수 목록 (등록·수정·삭제) ---------------- */
 let listFilter = { q: "", status: "", channel: "", urgency: "", agent: "" };
@@ -181,7 +191,7 @@ async function renderList() {
     const del = e.target.closest("[data-del]")?.dataset.del;
     if (edit) openEdit(rows.find((r) => r.no === edit), agents);
     if (del && confirm(`${del} 접수 건을 삭제할까요? 되돌릴 수 없습니다.`)) {
-      try { await store.deleteComplaint(del); toast("삭제되었습니다."); renderList(); } catch (err) { toast(err.message, true); }
+      try { await store.deleteComplaint(del); toast("삭제되었습니다."); renderList(); } catch (err) { toast(errMsg(err), true); }
     }
   };
 }
@@ -204,7 +214,7 @@ function openEdit(c, agents) {
     e.preventDefault();
     const d = readForm(e.target);
     d.agentName = agents.find((a) => a.uid === d.agentId)?.name || "";
-    try { await store.updateComplaint(c.no, d); toast("저장되었습니다."); closeModal(); renderList(); } catch (err) { toast(err.message, true); }
+    try { await store.updateComplaint(c.no, d); toast("저장되었습니다."); closeModal(); renderList(); } catch (err) { toast(errMsg(err), true); }
   };
 }
 
@@ -226,7 +236,7 @@ function renderNew() {
     e.preventDefault();
     const d = readForm(e.target);
     Object.assign(d, { status: "접수", agentId: me.uid, agentName: me.name, loginType: "로그인", source: "사이트" });
-    try { const no = await store.createComplaint(d); toast(`${no} 접수되었습니다.`); location.hash = "#/list"; } catch (err) { toast(err.message, true); }
+    try { const no = await store.createComplaint(d); toast(`${no} 접수되었습니다.`); location.hash = "#/list"; } catch (err) { toast(errMsg(err), true); }
   };
 }
 
@@ -296,7 +306,7 @@ async function renderUsers() {
       </form>`);
     $("#userForm").onsubmit = async (e) => {
       e.preventDefault();
-      try { await store.createUser(readForm(e.target)); toast("회원이 추가되었습니다."); closeModal(); renderUsers(); } catch (err) { toast(err.message, true); }
+      try { await store.createUser(readForm(e.target)); toast("회원이 추가되었습니다."); closeModal(); renderUsers(); } catch (err) { toast(errMsg(err), true); }
     };
   };
   view.querySelector("tbody").onclick = async (e) => {
@@ -315,26 +325,27 @@ async function renderUsers() {
       $("#userEdit").onsubmit = async (ev) => {
         ev.preventDefault();
         const d = readForm(ev.target);
-        try { await store.updateUser(ue, { name: d.name, role: d.role, active: d.active === "true" }); toast("저장되었습니다."); closeModal(); renderUsers(); } catch (err) { toast(err.message, true); }
+        try { await store.updateUser(ue, { name: d.name, role: d.role, active: d.active === "true" }); toast("저장되었습니다."); closeModal(); renderUsers(); } catch (err) { toast(errMsg(err), true); }
       };
     }
     if (ud && confirm("이 회원을 삭제할까요? (기존 접수 건의 담당자 이름은 유지됩니다)")) {
-      try { await store.deleteUser(ud); toast("삭제되었습니다."); renderUsers(); } catch (err) { toast(err.message, true); }
+      try { await store.deleteUser(ud); toast("삭제되었습니다."); renderUsers(); } catch (err) { toast(errMsg(err), true); }
     }
   };
   $("#seed").onclick = async () => {
     if (!confirm("엑셀 샘플 30건을 가져옵니다. 같은 접수번호는 덮어씁니다. 계속할까요?")) return;
-    try { const n = await store.importSeed(); toast(`${n}건을 가져왔습니다.`); } catch (err) { toast(err.message, true); }
+    try { const n = await store.importSeed(); toast(`${n}건을 가져왔습니다.`); } catch (err) { toast(errMsg(err), true); }
   };
 }
 
 /* ---------------- 대시보드 (js/dashboard.js) ---------------- */
 async function renderDashboard() {
+  const gen = routeGen;
   const id = await mountDashboard({
     store, me, view, setTabs,
     goMine: () => { listFilter = { ...listFilter, status: "", agent: me.uid }; location.hash = "#/list"; },
   });
-  if (location.hash.split("/")[1] && location.hash.split("/")[1] !== "dashboard") clearInterval(id);
+  if (gen !== routeGen) clearInterval(id); // 그 사이 다른 화면으로 전환됨
   else timer = id;
 }
 

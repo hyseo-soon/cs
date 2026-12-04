@@ -2,7 +2,7 @@
 // - channel / agent 파라미터가 있으면 해당 값으로 고정
 // - 로그인 시 담당자 = 로그인 사용자 (담당자 선택 숨김)
 import { getStore } from "./store.js";
-import { $, esc, today, options, toast, complaintFieldsHtml, readForm, CHANNELS } from "./common.js";
+import { $, esc, today, options, toast, complaintFieldsHtml, readForm, errMsg, CHANNELS } from "./common.js";
 
 const params = new URLSearchParams(location.search);
 const fixedChannel = CHANNELS.includes(params.get("channel")) ? params.get("channel") : "";
@@ -81,7 +81,7 @@ function render() {
   $("#logout")?.addEventListener("click", async (e) => { e.preventDefault(); keepDraft(); await store.logout(); loginMode = "비로그인"; render(); });
   $("#loginBtn")?.addEventListener("click", async () => {
     keepDraft();
-    try { await store.login($("#lemail").value.trim(), $("#lpw").value); } catch (err) { toast(err.message || "로그인 실패", true); }
+    try { await store.login($("#lemail").value.trim(), $("#lpw").value); } catch (err) { toast(errMsg(err, "로그인 실패"), true); }
   });
 
   $("#regForm").onsubmit = async (e) => {
@@ -113,7 +113,7 @@ function render() {
       $("#again").onclick = render;
     } catch (err) {
       btn.disabled = false;
-      toast("접수 실패: " + err.message, true);
+      toast("접수 실패: " + errMsg(err), true);
     }
   };
 }

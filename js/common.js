@@ -82,3 +82,22 @@ export function readForm(form) {
   }
   return data;
 }
+
+// Firebase 오류 코드 → 한국어 안내
+export function errMsg(err, fallback = "요청을 처리하지 못했습니다.") {
+  const map = {
+    "auth/invalid-credential": "이메일 또는 비밀번호가 올바르지 않습니다.",
+    "auth/invalid-login-credentials": "이메일 또는 비밀번호가 올바르지 않습니다.",
+    "auth/wrong-password": "이메일 또는 비밀번호가 올바르지 않습니다.",
+    "auth/user-not-found": "등록되지 않은 이메일입니다.",
+    "auth/invalid-email": "이메일 형식이 올바르지 않습니다.",
+    "auth/email-already-in-use": "이미 사용 중인 이메일입니다.",
+    "auth/weak-password": "비밀번호는 6자 이상이어야 합니다.",
+    "auth/too-many-requests": "시도가 너무 많습니다. 잠시 후 다시 시도하세요.",
+    "auth/unauthorized-domain": "승인되지 않은 도메인입니다. Firebase 승인된 도메인에 추가하세요.",
+    "auth/operation-not-allowed": "Firebase에서 이메일/비밀번호 로그인이 꺼져 있습니다.",
+    "permission-denied": "권한이 없습니다. 보안 규칙 또는 계정 상태를 확인하세요.",
+    "unavailable": "서버에 연결할 수 없습니다. 네트워크를 확인하세요.",
+  };
+  return map[err?.code] || err?.message || fallback;
+}

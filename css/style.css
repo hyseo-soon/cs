@@ -102,6 +102,7 @@ h3 { margin: 0; font-size: 15px; letter-spacing: -.2px; }
 .brand { font-weight: 800; font-size: 16px; display: flex; flex-direction: column; }
 .brand small { font-weight: 500; color: var(--text-2); font-size: 12px; }
 .pills { display: inline-flex; gap: 4px; background: var(--surface); padding: 5px; border-radius: 999px; box-shadow: var(--shadow); }
+.pills.empty { visibility: hidden; }
 .pill { border: 0; background: transparent; color: var(--text-2); padding: 7px 16px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer; }
 .pill:hover { color: var(--text); }
 .pill.on { background: var(--ink); color: var(--ink-text); font-weight: 600; }
