@@ -45,6 +45,8 @@ ES Module이라 `file://`로는 열리지 않습니다. 아무 정적 서버로 
 
 ## Firebase 연결
 
+> 전체 환경설정 절차·체크리스트·문제 해결은 [SETUP.md](SETUP.md) 참고
+
 1. [Firebase 콘솔](https://console.firebase.google.com)에서 프로젝트 생성 → **웹 앱 추가** → `firebaseConfig` 값을 `js/firebase-config.js`에 붙여넣기
 2. **Authentication** → 로그인 방법 → *이메일/비밀번호* 사용 설정
 3. **Firestore Database** 생성 → 규칙 탭에 `firestore.rules` 내용 붙여넣고 게시 (또는 `firebase deploy --only firestore:rules`)
