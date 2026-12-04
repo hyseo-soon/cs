@@ -67,19 +67,34 @@ function setTabs(items, active, onPick) {
 }
 
 /* ---------------- 로그인 / 최초 관리자 ---------------- */
+// 2단 레이아웃: 왼쪽 큰 배경 이미지 + 플랫폼명, 오른쪽 폼
+function authShell(formHtml) {
+  return `
+    <div class="auth-split">
+      <section class="auth-hero">
+        <div class="auth-hero-logo"><span class="side-logo">Complain</span></div>
+        <div class="auth-hero-text">
+          <h1>불만접수관리</h1>
+          <p>고객 불만 접수부터 처리·회신까지 한 곳에서 관리하세요.</p>
+        </div>
+      </section>
+      <section class="auth-panel">${formHtml}</section>
+    </div>`;
+}
+
 function renderLogin() {
   const demo = store.mode === "local"
     ? `<p class="muted small">데모 계정 — 관리자 <b>admin@demo.com / admin1234</b>, 담당자 <b>park@demo.com / demo1234</b>, <b>lee@demo.com / demo1234</b></p>` : "";
-  view.innerHTML = `
-    <form class="card narrow" id="loginForm">
-      <div class="login-logo"><span class="side-logo">C</span>불만접수관리</div>
-      <h2 style="margin-bottom:18px">로그인</h2>
+  view.innerHTML = authShell(`
+    <form class="auth-form" id="loginForm">
+      <h2>로그인</h2>
+      <p class="muted small auth-sub">등록된 관리자·담당자 계정으로 로그인하세요.</p>
       <label>이메일<input name="email" type="email" required autocomplete="username"></label>
       <label>비밀번호<input name="password" type="password" required autocomplete="current-password"></label>
       <button class="primary">로그인</button>
       ${demo}
       <p class="muted small">고객·채널 접수는 <a href="register.html">독립 접수 페이지</a>를 이용하세요.</p>
-    </form>`;
+    </form>`);
   $("#loginForm").onsubmit = async (e) => {
     e.preventDefault();
     const { email, password } = readForm(e.target);
@@ -88,15 +103,15 @@ function renderLogin() {
 }
 
 function renderBootstrap() {
-  view.innerHTML = `
-    <form class="card narrow" id="bootForm">
-      <h2>최초 관리자 생성</h2>
-      <p class="muted small">아직 관리자가 없습니다. 첫 계정은 관리자 권한으로 만들어집니다.</p>
+  view.innerHTML = authShell(`
+    <form class="auth-form" id="bootForm">
+      <h2>로그인</h2>
+      <p class="muted small auth-sub">아직 관리자가 없습니다. 첫 계정은 관리자 권한으로 만들어집니다.</p>
       <label>이름<input name="name" required></label>
       <label>이메일<input name="email" type="email" required></label>
       <label>비밀번호 (6자 이상)<input name="password" type="password" minlength="6" required></label>
-      <button class="primary">관리자 생성</button>
-    </form>`;
+      <button class="primary">확인</button>
+    </form>`);
   $("#bootForm").onsubmit = async (e) => {
     e.preventDefault();
     try { await store.bootstrapAdmin(readForm(e.target)); toast("관리자 계정이 생성되었습니다."); location.reload(); } catch (err) { toast(err.message, true); }
