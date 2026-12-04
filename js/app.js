@@ -5,6 +5,9 @@ import {
   CHANNELS, STATUSES, OPEN_STATUSES, URGENCIES, DEFECT_TYPES, ROLES,
 } from "./common.js";
 
+// 회원 추가 시 기본으로 채워지는 초기 비밀번호 (Firebase 최소 길이 6자)
+const INITIAL_PASSWORD = "000000";
+
 let store;
 let me = null;
 let timer = null; // 대시보드 자동 새로고침
@@ -25,6 +28,7 @@ const view = $("#view");
     b.innerHTML = `로컬 데모 모드 — 데이터는 이 브라우저에만 저장됩니다. <code>js/firebase-config.js</code> 를 채우면 Firebase 로 동작합니다.`;
   }
   $("#logout").onclick = () => store.logout();
+  $("#pwBtn").onclick = openChangePassword;
   window.addEventListener("hashchange", route);
   store.onAuth((p) => { me = p; route(); });
 })();
@@ -118,7 +122,8 @@ function renderBootstrap() {
       <p class="muted small auth-sub">아직 관리자가 없습니다. 첫 계정은 관리자 권한으로 만들어집니다.</p>
       <label>이름<input name="name" required></label>
       <label>이메일<input name="email" type="email" required></label>
-      <label>비밀번호 (6자 이상)<input name="password" type="password" minlength="6" required></label>
+      <label>비밀번호 (6자 이상)<input name="password" minlength="6" required value="${INITIAL_PASSWORD}"></label>
+      <p class="muted small" style="margin:-6px 0 14px">초기 비밀번호는 <b>${INITIAL_PASSWORD}</b> 입니다. 로그인 후 상단 <b>비밀번호 변경</b>에서 바꾸세요.</p>
       <button class="primary">관리자 생성</button>
     </form>`);
   $("#bootForm").onsubmit = async (e) => {
@@ -300,7 +305,8 @@ async function renderUsers() {
       <form id="userForm"><h3>회원 추가</h3>
         <label>이름 *<input name="name" required></label>
         <label>이메일 *<input name="email" type="email" required></label>
-        <label>초기 비밀번호 * (6자 이상)<input name="password" type="password" minlength="6" required></label>
+        <label>초기 비밀번호 * (6자 이상)<input name="password" minlength="6" required value="${INITIAL_PASSWORD}"></label>
+        <p class="muted small" style="margin:-6px 0 14px">초기 비밀번호는 <b>${INITIAL_PASSWORD}</b> 입니다. 첫 로그인 후 상단 <b>비밀번호 변경</b>에서 바꾸도록 안내하세요.</p>
         <label>구분 *<select name="role">${options(ROLES, "담당자")}</select></label>
         <div class="row-end"><button type="button" class="ghost" data-close>취소</button><button class="primary">추가</button></div>
       </form>`);
@@ -347,6 +353,24 @@ async function renderDashboard() {
   });
   if (gen !== routeGen) clearInterval(id); // 그 사이 다른 화면으로 전환됨
   else timer = id;
+}
+
+/* ---------------- 비밀번호 변경 (본인) ---------------- */
+function openChangePassword() {
+  openModal(`
+    <form id="pwForm"><h3>비밀번호 변경</h3>
+      <label>현재 비밀번호 *<input name="current" type="password" required autocomplete="current-password"></label>
+      <label>새 비밀번호 * (6자 이상)<input name="next" type="password" minlength="6" required autocomplete="new-password"></label>
+      <label>새 비밀번호 확인 *<input name="confirm" type="password" minlength="6" required autocomplete="new-password"></label>
+      <div class="row-end"><button type="button" class="ghost" data-close>취소</button><button class="primary">변경</button></div>
+    </form>`);
+  $("#pwForm").onsubmit = async (e) => {
+    e.preventDefault();
+    const { current, next, confirm: again } = readForm(e.target);
+    if (next !== again) return toast("새 비밀번호가 서로 다릅니다.", true);
+    if (next === current) return toast("현재 비밀번호와 다른 비밀번호를 입력하세요.", true);
+    try { await store.changePassword(current, next); toast("비밀번호가 변경되었습니다."); closeModal(); } catch (err) { toast(errMsg(err), true); }
+  };
 }
 
 /* ---------------- 모달 & 툴팁 ---------------- */

@@ -52,6 +52,13 @@ async function firebaseBackend() {
     },
     logout: () => A.signOut(auth),
     resetPassword: (email) => A.sendPasswordResetEmail(auth, email),
+    async changePassword(current, next) {
+      const user = auth.currentUser;
+      if (!user) throw new Error("로그인이 필요합니다.");
+      // 비밀번호 변경은 최근 로그인 확인(재인증)이 필요하다
+      await A.reauthenticateWithCredential(user, A.EmailAuthProvider.credential(user.email, current));
+      await A.updatePassword(user, next);
+    },
 
     async needsBootstrap() {
       return !(await F.getDoc(F.doc(db, "config", "bootstrap"))).exists();
@@ -198,6 +205,14 @@ function localBackend() {
     },
     async logout() { localStorage.removeItem(SKEY); emit(); },
     async resetPassword() { throw new Error("로컬 데모 모드에서는 비밀번호 재설정을 지원하지 않습니다."); },
+    async changePassword(current, next) {
+      const db = load();
+      const u = db.users.find((x) => x.uid === localStorage.getItem(SKEY));
+      if (!u) throw new Error("로그인이 필요합니다.");
+      if (u.password !== current) throw new Error("현재 비밀번호가 올바르지 않습니다.");
+      u.password = next;
+      save(db);
+    },
     needsBootstrap: async () => false,
     bootstrapAdmin: async () => { throw new Error("로컬 모드에서는 사용하지 않습니다."); },
 
