@@ -1,4 +1,5 @@
 import { getStore } from "./store.js";
+import { mountDashboard } from "./dashboard.js";
 import {
   $, $$, esc, today, options, toast, statusBadge, urgencyBadge, complaintFieldsHtml, readForm,
   CHANNELS, STATUSES, OPEN_STATUSES, URGENCIES, DEFECT_TYPES, ROLES,
@@ -30,20 +31,39 @@ const view = $("#view");
 async function route() {
   clearInterval(timer);
   closeModal();
+  setTabs([]);
+  view.onclick = null;
   if (!me) {
-    $("#topbar").hidden = true;
+    $("#topbar").hidden = $("#side").hidden = true;
+    document.body.classList.add("auth");
     if (await store.needsBootstrap()) return renderBootstrap();
     return renderLogin();
   }
-  $("#topbar").hidden = false;
-  $("#who").textContent = `${me.name} (${me.role})`;
+  $("#topbar").hidden = $("#side").hidden = false;
+  document.body.classList.remove("auth");
+  $("#who").innerHTML = `<span class="avatar sm">${esc(me.name.slice(0, 1))}</span>${esc(me.name)} · ${esc(me.role)}`;
   $$("[data-admin]").forEach((a) => (a.hidden = me.role !== "관리자"));
 
   const [, page = "dashboard", arg] = location.hash.split("/");
   $$("#nav a").forEach((a) => a.classList.toggle("active", a.dataset.route === page));
+  const titles = { dashboard: "접수현황", list: "접수 목록", new: "접수 등록", links: "등록 링크", users: "회원관리" };
+  $("#pageTitle").textContent = titles[page] || titles.dashboard;
   const pages = { dashboard: renderDashboard, list: renderList, new: renderNew, links: renderLinks, users: renderUsers };
   if (page === "users" && me.role !== "관리자") return (location.hash = "#/dashboard");
   (pages[page] || renderDashboard)(arg);
+}
+
+// 상단 가운데 알약 탭 (페이지별 빠른 필터)
+function setTabs(items, active, onPick) {
+  const el = $("#tabs");
+  el.innerHTML = items.map(([v, label]) => `<button class="pill${v === active ? " on" : ""}" data-v="${esc(v)}">${esc(label)}</button>`).join("");
+  el.hidden = !items.length;
+  el.onclick = (e) => {
+    const b = e.target.closest("[data-v]");
+    if (!b) return;
+    $$(".pill", el).forEach((x) => x.classList.toggle("on", x === b));
+    onPick(b.dataset.v);
+  };
 }
 
 /* ---------------- 로그인 / 최초 관리자 ---------------- */
@@ -52,7 +72,8 @@ function renderLogin() {
     ? `<p class="muted small">데모 계정 — 관리자 <b>admin@demo.com / admin1234</b>, 담당자 <b>park@demo.com / demo1234</b>, <b>lee@demo.com / demo1234</b></p>` : "";
   view.innerHTML = `
     <form class="card narrow" id="loginForm">
-      <h2>로그인</h2>
+      <div class="login-logo"><span class="side-logo">C</span>불만접수관리</div>
+      <h2 style="margin-bottom:18px">로그인</h2>
       <label>이메일<input name="email" type="email" required autocomplete="username"></label>
       <label>비밀번호<input name="password" type="password" required autocomplete="current-password"></label>
       <button class="primary">로그인</button>
@@ -127,9 +148,16 @@ async function renderList() {
     $("#tbody").insertAdjacentHTML("beforeend", `<tr class="foot"><td colspan="12" class="muted small">${list.length}건 / 전체 ${rows.length}건</td></tr>`);
   };
   draw();
+  setTabs([["", "전체"], ...["접수", "확인 중", "처리 중", "회신 완료", "종결"].map((s) => [s, s])], f.status, (v) => {
+    f.status = v; $("#fstatus").value = v; draw();
+  });
 
   $("#fq").oninput = (e) => { f.q = e.target.value; draw(); };
-  const bind = (id, key) => ($(id).onchange = (e) => { f[key] = e.target.value; $("#fmine").checked = f.agent === me.uid; draw(); });
+  const bind = (id, key) => ($(id).onchange = (e) => {
+    f[key] = e.target.value; $("#fmine").checked = f.agent === me.uid;
+    if (key === "status") $$("#tabs .pill").forEach((p) => p.classList.toggle("on", p.dataset.v === f.status));
+    draw();
+  });
   bind("#fstatus", "status"); bind("#fchannel", "channel"); bind("#furgency", "urgency"); bind("#fagent", "agent");
   $("#fmine").onchange = (e) => { f.agent = e.target.checked ? me.uid : ""; $("#fagent").value = f.agent; draw(); };
 
@@ -285,101 +313,14 @@ async function renderUsers() {
   };
 }
 
-/* ---------------- 대시보드 (15초 자동 새로고침) ---------------- */
-const REFRESH_SEC = 15;
-
+/* ---------------- 대시보드 (js/dashboard.js) ---------------- */
 async function renderDashboard() {
-  view.onclick = null;
-  view.innerHTML = `
-    <div class="page-head">
-      <h2>접수현황 대시보드</h2>
-      <div class="muted small" id="refreshInfo"></div>
-    </div>
-    <div id="dash"><p class="muted center">불러오는 중…</p></div>`;
-  let left = REFRESH_SEC;
-  let lastAt = "";
-  const tick = () => { $("#refreshInfo") && ($("#refreshInfo").textContent = `마지막 갱신 ${lastAt} · ${left}초 후 새로고침`); };
-  const load = async () => {
-    try {
-      const rows = await store.listComplaints();
-      if (!$("#dash")) return;
-      drawDashboard(rows);
-      lastAt = new Date().toLocaleTimeString("ko-KR");
-    } catch (err) { toast("대시보드 갱신 실패: " + err.message, true); }
-    left = REFRESH_SEC; tick();
-  };
-  await load();
-  timer = setInterval(() => { left -= 1; if (left <= 0) load(); else tick(); }, 1000);
-}
-
-function countBy(rows, key, order) {
-  const m = new Map((order || []).map((k) => [k, 0]));
-  rows.forEach((r) => { const k = r[key] || "미배정"; m.set(k, (m.get(k) || 0) + 1); });
-  return [...m.entries()];
-}
-
-function hbars(title, entries, { sort = false, unit = "건" } = {}) {
-  const list = sort ? [...entries].sort((a, b) => b[1] - a[1]) : entries;
-  const max = Math.max(1, ...list.map(([, v]) => v));
-  return `
-    <div class="card chart"><h3>${esc(title)}</h3>
-      <div class="hbars">${list.map(([k, v]) => `
-        <div class="hbar" data-tip="${esc(k)}: ${v}${unit}">
-          <span class="hb-label">${esc(k)}</span>
-          <span class="hb-track"><span class="hb-fill" style="width:${(v / max) * 100}%"></span></span>
-          <span class="hb-val">${v}</span>
-        </div>`).join("")}</div>
-    </div>`;
-}
-
-function dailyColumns(rows) {
-  const counts = new Map();
-  rows.forEach((r) => counts.set(r.date, (counts.get(r.date) || 0) + 1));
-  const end = new Date(today());
-  const days = [];
-  for (let i = 29; i >= 0; i--) {
-    const d = new Date(end); d.setDate(end.getDate() - i);
-    const key = d.toISOString().slice(0, 10);
-    days.push([key, counts.get(key) || 0]);
-  }
-  const max = Math.max(1, ...days.map(([, v]) => v));
-  const total = days.reduce((s, [, v]) => s + v, 0);
-  return `
-    <div class="card chart wide"><h3>일별 접수 추이 <span class="muted small">최근 30일 · ${total}건</span></h3>
-      <div class="cols">${days.map(([k, v], i) => `
-        <div class="col" data-tip="${k}: ${v}건"><span class="col-fill" style="height:${(v / max) * 100}%"></span>
-          <span class="col-x">${i % 5 === 0 || i === 29 ? k.slice(5) : ""}</span></div>`).join("")}</div>
-    </div>`;
-}
-
-function drawDashboard(rows) {
-  const t = today();
-  const open = rows.filter((r) => OPEN_STATUSES.includes(r.status));
-  const urgentOpen = open.filter((r) => r.urgency === "긴급");
-  const unassigned = rows.filter((r) => !r.agentName && r.status !== "종결");
-  const done = rows.filter((r) => r.status === "종결" || r.status === "회신 완료");
-  const tile = (label, value, sub = "", cls = "") => `<div class="card tile ${cls}"><div class="tile-label">${label}</div><div class="tile-value">${value}</div><div class="tile-sub muted small">${sub}</div></div>`;
-
-  $("#dash").innerHTML = `
-    <div class="tiles">
-      ${tile("전체 접수", rows.length, `오늘 ${rows.filter((r) => r.date === t).length}건`)}
-      ${tile("미처리 (접수·확인·처리 중)", open.length, `전체의 ${rows.length ? Math.round((open.length / rows.length) * 100) : 0}%`)}
-      ${tile("▲ 긴급 미처리", urgentOpen.length, "즉시 확인 필요", urgentOpen.length ? "alert" : "")}
-      ${tile("미배정", unassigned.length, "담당자 지정 필요")}
-      ${tile("회신·종결", done.length, `완료율 ${rows.length ? Math.round((done.length / rows.length) * 100) : 0}%`)}
-    </div>
-    <div class="charts">
-      ${dailyColumns(rows)}
-      ${hbars("처리 상태별", countBy(rows, "status", STATUSES))}
-      ${hbars("채널별", countBy(rows, "channel", CHANNELS), { sort: true })}
-      ${hbars("불량 유형별", countBy(rows, "defectType", DEFECT_TYPES), { sort: true })}
-      ${hbars("담당자별 미처리", countBy(open, "agentName"), { sort: true })}
-    </div>
-    <div class="card"><h3>긴급 미처리 목록</h3>
-      ${urgentOpen.length ? `<table class="grid"><thead><tr><th>접수번호</th><th>접수일</th><th>채널</th><th>고객명</th><th>증상</th><th>상태</th><th>담당자</th></tr></thead><tbody>
-        ${urgentOpen.map((r) => `<tr><td class="mono">${esc(r.no)}</td><td>${esc(r.date)}</td><td>${esc(r.channel)}</td><td>${esc(r.customer)}</td><td class="clip">${esc(r.symptom)}</td><td>${statusBadge(r.status)}</td><td>${esc(r.agentName) || "미배정"}</td></tr>`).join("")}
-      </tbody></table>` : `<p class="muted">긴급 미처리 건이 없습니다.</p>`}
-    </div>`;
+  const id = await mountDashboard({
+    store, me, view, setTabs,
+    goMine: () => { listFilter = { ...listFilter, status: "", agent: me.uid }; location.hash = "#/list"; },
+  });
+  if (location.hash.split("/")[1] && location.hash.split("/")[1] !== "dashboard") clearInterval(id);
+  else timer = id;
 }
 
 /* ---------------- 모달 & 툴팁 ---------------- */
